@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Metroidvania Engine - Class B</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #222;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            color: white;
+            font-family: 'Courier New', Courier, monospace;
+        }
+        canvas {
+            border: 4px solid #fff;
+            background-color: #000;
+            box-shadow: 0 0 20px rgba(0, 255, 255, 0.2);
+        }
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+        }
+    </style>
+</head>
+<body>
+
+<div id="ui">
+    <h2>MAP: CLASS B</h2>
+    <p>Controls: Arrow Keys / WASD to Move, Space/Up to Jump</p>
+</div>
+<canvas id="gameCanvas"></canvas>
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Metroidvania Negotiation Engine</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #111; display: flex; justify-content: center; align-items: center; height: 100vh; color: white; font-family: 'Courier New', Courier, monospace; }
+        canvas { border: 4px solid #fff; background-color: #000; box-shadow: 0 0 20px rgba(0, 255, 255, 0.2); }
+    </style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    window.addEventListener('contextmenu', e => e.preventDefault());
+
+    canvas.width = 800;
+    canvas.height = 600;
+
+    // --- GAME STATE ---
+    let gameState = 'playing'; 
+    let fadeAlpha = 0;         
+    let currentNegotiation = null; 
+    let swapCooldown = 0;
+    const SWAP_MAX_COOLDOWN = 60; 
+
+    // --- TAG TEAM SYSTEM ---
+    let party = [
+        { name: "HERO", color: '#00ffcc', visorColor: '#ff0055', hp: 10, maxHp: 10 }
+    ];
+    let activeCharIndex = 0;
+
+    // --- PHYSICS SETTINGS ---
+    const gravity = 0.25;
+    const friction = 0.9;
+    const camera = { x: 0, y: 0 };
+    const smoothing = 0.08; 
+
+    // ==========================================
+    // --- DATA & CONFIG ---
+    // ==========================================
+
+    const PERSONALITIES = ['HOTHEADED', 'DEPRESSED', 'LOVESTRUCK', 'NIHILIST', 'TROLL'];
+    
+    // MASSIVELY EXPANDED NOUN LIST
+    const NOUNS = [
+        // ORIGINAL PROFESSIONS
+        'DOCTOR', 'DRIFTER', 'KNIGHT', 'CHEF', 'GHOST', 'PILOT', 'DANCER', 'MINER', 'POET', 'THIEF', 'GUARD', 'WIZARD', 'FARMER', 'MERCHANT', 'SOLDIER',
+        'SCHOLAR', 'ENGINEER', 'HUNTER', 'ASSASSIN', 'PRIEST', 'ROGUE', 'WARLOCK', 'VAMPIRE', 'CYBORG', 'REBEL', 'MONK', 'HERMIT', 'BARD', 'SMITH', 
+        'TRADER', 'SCAVENGER', 'PIRATE', 'SAMURAI', 'NINJA', 'VIKING', 'GLADIATOR', 'ORACLE', 'ALCHEMIST', 'BUTCHER', 'CAPTAIN', 'SNIPER', 'BRAWLER', 
+        'CULTIST', 'NOMAD', 'EXPLORER', 'SCIENTIST', 'JANITOR', 'POLITICIAN', 'GAMBLER', 'ARTIST', 'MUSICIAN', 'WRITER', 'FISHERMAN', 'LUMBERJACK', 
+        'ANDROID', 'MUTANT', 'HACKER', 'DETECTIVE', 'SPY', 'EXECUTIONER', 'PALADIN', 'NECROMANCER', 'DRUID', 'RANGER', 'MIME', 'PUPPETEER',
+        
+        // MILD INSULTS & ARCHETYPES
+        'FOOL', 'IDIOT', 'MORON', 'BUFFOON', 'JERK', 'SLACKER', 'BRAT', 'CREEP', 'NITWIT', 'BLOCKHEAD', 'DIMWIT', 'SIMPLETON', 'IMBECILE', 
+        'SCOUNDREL', 'RASCAL', 'WEIRDO', 'LOSER', 'CLOWN', 'DUNCE', 'SNOB', 'HYPOCRITE', 'PEST', 'BULLY', 'DIRTBAG', 'LOWLIFE', 'MISCREANT', 
+        'REPROBATE', 'DELINQUENT', 'WRETCH', 'SAVAGE', 'BRUTE', 'CHARLATAN', 'FRAUD', 'CON-ARTIST', 'DESERTER',
+        
+        // HARSHER INSULTS & MONSTERS
+        'BASTARD', 'COWARD', 'DEGENERATE', 'SCUMBAG', 'MENACE', 'TYRANT', 'PARASITE', 'VERMIN', 'LEECH', 'TRAITOR', 'VILLAIN', 'FIEND', 
+        'MONSTER', 'ABOMINATION', 'DESPOT', 'BACKSTABBER'
+    ];
+
+    const SCORING_MATRIX = {
+        'HOTHEADED':  { 'bold': 15, 'direct': 10, 'playful': 5, 'calm': -10, 'empathetic': -5, 'cynical': 0 },
+        'DEPRESSED':  { 'empathetic': 15, 'calm': 10, 'direct': 0, 'bold': -15, 'playful': -5, 'cynical': 5 },
+        'LOVESTRUCK': { 'playful': 15, 'bold': 10, 'empathetic': 10, 'calm': 5, 'direct': 5, 'cynical': -15 },
+        'NIHILIST':   { 'cynical': 15, 'direct': 10, 'calm': 5, 'empathetic': -5, 'playful': -5, 'bold': 0 },
+        'TROLL':      { 'playful': 15, 'cynical': 10, 'bold': 5, 'calm': -20, 'direct': -10, 'empathetic': -10 }
+    };
+
+    const BEG_OPTIONS = [
+        { text: "Spare them. (Ally)", type: 'spare' },
+        { text: "Finish it. (Kill)", type: 'kill' },
+        { text: "...", type: 'none' } 
+    ];
+
+    const NEGOTIATION_DB = {
+        'HOTHEADED': {
+            openers: ["Halt! State your business.", "I'm in a bad mood. Give me a reason not to crush you."],
+            mid_neutral: ["Get to the point.", "You got a mouth on you."],
+            mid_warm: ["Hah! You got guts.", "Alright, I'm listening."],
+            mid_annoyed: ["You're wasting my time.", "Watch your tone."],
+            final: ["Last chance. Convince me."],
+            success: ["Fine. You’re tough enough. I’m in.", "Hah! Didn’t expect you to survive. Let's go."],
+            failure: ["That’s it. Hope you’re ready to bleed."],
+            beg: ["Tch—dammit… fine! I yield! Spare me!"],
+            final_words: ["Damn you… go on… finish it…"],
+            spared: ["…You’re letting me go? Hmph. Fine, I'll join you."]
+        },
+        'DEPRESSED': {
+            openers: ["If you're just another problem... spare me.", "I don't have the energy for this."],
+            mid_neutral: ["I don't think I can deal with this.", "Can we just get this over with?"],
+            mid_warm: ["You... actually seem to care.", "It's nice to hear a calm voice."],
+            mid_annoyed: ["Just leave me alone.", "Please... stop talking."],
+            final: ["Why should I trust you?"],
+            success: ["If you really want me along… okay.", "Maybe walking together won’t be so bad."],
+            failure: ["I shouldn’t have trusted you... forget it."],
+            beg: ["…I knew this would happen. Please… don’t make it worse."],
+            final_words: ["…Figures… just make it quick…"],
+            spared: ["…You’re sparing me? Thank you… really…"]
+        },
+        'LOVESTRUCK': {
+            openers: ["Oh! A visitor? My heart just skipped a beat!", "Hi! Did the stars send you?"],
+            mid_neutral: ["Do you believe in fate?", "I feel a connection, maybe?"],
+            mid_warm: ["Wow! You're so intense!", "I think I'm falling for your words!"],
+            mid_annoyed: ["You're mean...", "Don't break my heart like this."],
+            final: ["Wait! Don't go! Win me over!"],
+            success: ["Travel… with you? Yes! Absolutely yes!", "I'm yours! I mean—your ally!"],
+            failure: ["I actually liked you, and you ruined it!"],
+            beg: ["W-wait—don’t kill me! I still… I still like you!"],
+            final_words: ["…So… you really never cared…"],
+            spared: ["Y-you… spared me? My hero!"]
+        },
+        'NIHILIST': {
+            openers: ["Nothing matters. Why are we talking?", "Existence is pain. State your business."],
+            mid_neutral: ["Words are wind.", "This conversation changes nothing."],
+            mid_warm: ["Heh. You see the void too.", "Finally, someone who isn't deluded."],
+            mid_annoyed: ["Your optimism disgusts me.", "Pointless noise."],
+            final: ["Give me one reason to prolong this."],
+            success: ["Sure. Nothing matters, so why not walk together?", "Fine. Your chaos seems mildly interesting."],
+            failure: ["This was pointless. Goodbye."],
+            beg: ["Heh… so this is how it ends… unless you decide otherwise."],
+            final_words: ["Heh… predictable… dust to dust…"],
+            spared: ["…You’re sparing me? Huh. Didn’t expect that."]
+        },
+        'TROLL': {
+            openers: ["Riddle me this! Just kidding.", "Fight me! ...With words!"],
+            mid_neutral: ["Boring! Dance for me!", "Is that the best you got?"],
+            mid_warm: ["Hahaha! You're crazy! I love it!", "Finally! Some spice!"],
+            mid_annoyed: ["Lame.", "Bo-ring."],
+            final: ["Impress me or get lost."],
+            success: ["Heh, you actually pulled it off. Enterain me.", "Okay partner! Time to cause problems."],
+            failure: ["AHAHA—wow, you actually screwed it up."],
+            beg: ["Whoa—okay—hey—NO MORE JOKES! You win!"],
+            final_words: ["Heh… hah… okay… joke’s over…"],
+            spared: ["Heh—ha—wow. You’re nicer than I thought."]
+        }
+    };
+
+    const REPLY_POOLS = {
+        turn1: [ { text: "Relax. I’m just passing through.", type: 'calm' }, { text: "My business is surviving. Back off.", type: 'bold' }, { text: "You guarding something cool?", type: 'playful' } ],
+        mid: [ { text: "I can help you if you let me.", type: 'empathetic' }, { text: "I know routes and secrets. Interested?", type: 'bold' }, { text: "Let's stop playing games.", type: 'direct' }, { text: "Life is a joke anyway, right?", type: 'cynical' }, { text: "You look like you need a friend.", type: 'calm' }, { text: "I bet you're fun at parties.", type: 'playful' } ],
+        final: [ { text: "Because I'm an ally worth having.", type: 'bold' }, { text: "I just hoped you'd listen.", type: 'empathetic' }, { text: "Walk away then. Your loss.", type: 'cynical' } ]
+    };
+
+    // --- VISUALS ---
+    let particles = [];
+    let visualCues = []; 
+
+    // --- PLAYER OBJECT ---
+    const player = {
+        x: 100, y: 100, width: 32, height: 32,
+        speed: 0.8, maxSpeed: 4.5, velX: 0, velY: 0,
+        jumpStrength: 7.5, grounded: false, jumpLocked: false, jumpCount: 0, maxJumps: 2,
+        facing: 1, invulnTimer: 0, 
+        isAttacking: false, attackTimer: 0, attackDuration: 10, attackCooldown: 0,
+        isParrying: false, parryTimer: 0, parryDuration: 20, parryCooldown: 0,
+        // Tag Parry State
+        isTagParrying: false, tagParryTimer: 0,
+        lookingUp: false, attackDirection: 'flat',
+        color: '#00ffcc', visorColor: '#ff0055' 
+    };
+
+    // --- HELPER: GENERATE NAME ---
+    function generateEnemyName(personality) {
+        let noun = NOUNS[Math.floor(Math.random() * NOUNS.length)];
+        return `${personality} ${noun}`;
+    }
+
+    // --- ENEMY SETUP ---
+    let enemies = [];
+    
+    // Enemy 1: Passive
+    let p1 = PERSONALITIES[Math.floor(Math.random()*PERSONALITIES.length)];
+    enemies.push({ x: 550, y: 268, width: 32, height: 32, facing: -1, velX: 0, velY: 0, color: '#ff3333', visorColor: '#00ffcc', state: 'passive', timer: 0, chargeTime: 60, heatedChargeTime: 90, cooldownTime: 180, swayTime: 180, damage: 4, range: 150, 
+    personality: p1, name: generateEnemyName(p1), impression: 0, posture: 0, maxPosture: 100 });
+
+    // Enemy 2: Aggressive
+    let p2 = 'HOTHEADED';
+    enemies.push({ x: 1700, y: 200, width: 32, height: 32, facing: -1, velX: 0, velY: 0, color: '#ff3333', visorColor: '#00ffcc', state: 'hunting', timer: 0, chargeTime: 60, heatedChargeTime: 90, cooldownTime: 180, swayTime: 180, damage: 4, range: 150, 
+    personality: p2, name: generateEnemyName(p2), impression: 0, posture: 0, maxPosture: 100 });
+
+    const platforms = [];
+    platforms.push({ x: 0, y: 500, w: 3000, h: 50 }); 
+    platforms.push({ x: 0, y: 0, w: 50, h: 500 });    
+    platforms.push({ x: 200, y: 200, w: 50, h: 300 }); 
+    platforms.push({ x: 250, y: 400, w: 200, h: 20 });
+    platforms.push({ x: 500, y: 300, w: 200, h: 20 });
+    platforms.push({ x: 50, y: 200, w: 100, h: 20 });
+    platforms.push({ x: 800, y: 350, w: 400, h: 20 });
+    platforms.push({ x: 1400, y: 400, w: 200, h: 20 });
+    platforms.push({ x: 1700, y: 300, w: 200, h: 20 });
+    platforms.push({ x: 1500, y: 200, w: 150, h: 20 });
+    platforms.push({ x: 1900, y: 150, w: 300, h: 20 }); 
+
+    // --- INPUT ---
+    const keys = [];
+    window.addEventListener('keydown', function (e) { 
+        keys[e.code] = true; 
+        
+        if (e.code === 'KeyE') {
+            if (gameState === 'playing') tryStartNegotiation();
+            else if (gameState === 'negotiating' && currentNegotiation && currentNegotiation.isEnding) {
+                if (currentNegotiation.charIndex < currentNegotiation.fullText.length) currentNegotiation.charIndex = currentNegotiation.fullText.length;
+                else finalizeNegotiation();
+            }
+        }
+
+        if (e.code === 'KeyR' && gameState === 'playing') swapCharacter();
+        
+        if (gameState === 'negotiating' && currentNegotiation && !currentNegotiation.isEnding && currentNegotiation.optionsAlpha >= 0.9) {
+            if (e.key === '1') advanceNegotiation(0);
+            if (e.key === '2') advanceNegotiation(1);
+            if (e.key === '3' && currentNegotiation.type !== 'beg') advanceNegotiation(2);
+        }
+    });
+    window.addEventListener('keyup', function (e) { keys[e.code] = false; });
+    window.addEventListener('mousedown', function (e) {
+        if (gameState === 'playing') {
+            if (e.button === 0 && player.attackCooldown <= 0 && !player.isParrying && !player.isTagParrying) {
+                player.isAttacking = true;
+                player.attackTimer = player.attackDuration;
+                player.attackCooldown = 25;
+                player.attackDirection = player.lookingUp ? 'up' : 'flat';
+            }
+            if (e.button === 2 && player.parryCooldown <= 0 && !player.isAttacking && !player.isTagParrying) {
+                player.isParrying = true;
+                player.parryTimer = player.parryDuration;
+                player.parryCooldown = 40; 
+            }
+        }
+    });
+
+    // --- LOGIC FUNCTIONS ---
+    function swapCharacter() {
+        if (party.length <= 1 || swapCooldown > 0) return;
+        party[activeCharIndex].hp = party[activeCharIndex].hp; 
+        activeCharIndex++;
+        if (activeCharIndex >= party.length) activeCharIndex = 0;
+        let nextChar = party[activeCharIndex];
+        player.color = nextChar.color;
+        player.visorColor = nextChar.visorColor;
+        
+        // --- TAG PARRY LOGIC ---
+        player.isTagParrying = true;
+        player.tagParryTimer = 20; 
+        
+        createExplosion(player.x, player.y, '#ffffff', nextChar.color); 
+        spawnVisualCue({x: player.x+16, y: player.y, width:0}, 'swap'); 
+        swapCooldown = SWAP_MAX_COOLDOWN;
+    }
+
+    function recruitEnemy(enemy) {
+        party.push({ name: enemy.name, color: enemy.color, visorColor: enemy.visorColor, hp: 10, maxHp: 10 });
+        createExplosion(enemy.x, enemy.y, '#00ff00', '#ffffff');
+        let idx = enemies.indexOf(enemy);
+        if (idx > -1) enemies.splice(idx, 1);
+    }
+
+    function tryStartNegotiation() {
+        let target = null;
+        enemies.forEach(e => {
+            let d = Math.sqrt((player.x - e.x)**2 + (player.y - e.y)**2);
+            if (d < 100 && e.state === 'passive') target = e;
+        });
+        if (target) {
+            gameState = 'negotiating'; target.state = 'negotiating'; player.velX = 0;
+            startTurn(target, 1, []);
+        }
+    }
+
+    function startBegging(enemy) {
+        gameState = 'negotiating'; player.velX = 0; enemy.state = 'negotiating'; 
+        let begLine = pickRandom(NEGOTIATION_DB[enemy.personality].beg);
+        currentNegotiation = { enemy: enemy, type: 'beg', isEnding: false, outcome: null, fullText: begLine, displayedText: "", charIndex: 0, textSpeed: 2, options: BEG_OPTIONS, optionsAlpha: 0, optionsOffset: 30 };
+    }
+
+    function startTurn(enemy, turn, previousOptions = []) {
+        let fullText = getNPCLine(enemy, turn);
+        currentNegotiation = { enemy: enemy, type: 'standard', turn: turn, maxTurns: 5, isEnding: false, outcome: null, fullText: fullText, displayedText: "", charIndex: 0, textSpeed: 2, options: getPlayerOptions(turn, previousOptions), optionsAlpha: 0, optionsOffset: 30 };
+    }
+
+    function getNPCLine(enemy, turn) {
+        const pData = NEGOTIATION_DB[enemy.personality];
+        if (turn === 1) return pickRandom(pData.openers);
+        if (turn === 5) return pickRandom(pData.final);
+        if (enemy.impression >= 15) return pickRandom(pData.mid_warm);
+        if (enemy.impression <= -15) return pickRandom(pData.mid_annoyed);
+        return pickRandom(pData.mid_neutral);
+    }
+
+    function getPlayerOptions(turn, previousOptions = []) {
+        if (turn === 1) return [...REPLY_POOLS.turn1];
+        if (turn === 5) return [...REPLY_POOLS.final];
+        let pool = [...REPLY_POOLS.mid];
+        if (previousOptions.length > 0) pool = pool.filter(opt => !previousOptions.some(prev => prev.text === opt.text));
+        if (pool.length < 3) pool = [...REPLY_POOLS.mid];
+        let options = [];
+        for(let i=0; i<3; i++) { let idx = Math.floor(Math.random() * pool.length); options.push(pool[idx]); pool.splice(idx, 1); }
+        return options;
+    }
+
+    function pickRandom(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+    function advanceNegotiation(choiceIndex) {
+        let neg = currentNegotiation;
+        let enemy = neg.enemy;
+        let choice = neg.options[choiceIndex];
+
+        if (neg.type === 'beg') {
+            if (choice.type === 'spare') triggerSpare(enemy); 
+            else if (choice.type === 'kill') triggerExecution(enemy);
+            return;
+        }
+
+        let baseScore = SCORING_MATRIX[enemy.personality][choice.type] || 0;
+        let noise = Math.floor(Math.random() * 6) - 3; 
+        let impact = baseScore + noise;
+        enemy.impression += impact;
+
+        if (impact >= 8) spawnVisualCue(enemy, 'heart');
+        else if (impact <= -8) spawnVisualCue(enemy, 'vein');
+        else spawnVisualCue(enemy, 'dots');
+
+        if (enemy.impression >= 40) { triggerSuccess(enemy); return; }
+        if (enemy.impression <= -40) { triggerFailure(enemy); return; }
+
+        let nextTurn = neg.turn + 1;
+        if (nextTurn > neg.maxTurns) { triggerFailure(enemy); return; }
+        startTurn(enemy, nextTurn, neg.options);
+    }
+
+    function triggerSuccess(enemy) { let neg = currentNegotiation; neg.isEnding = true; neg.outcome = 'recruit'; neg.optionsAlpha = 0; neg.options = []; neg.fullText = pickRandom(NEGOTIATION_DB[enemy.personality].success); neg.displayedText = ""; neg.charIndex = 0; }
+    function triggerSpare(enemy) { let neg = currentNegotiation; neg.isEnding = true; neg.outcome = 'recruit'; neg.optionsAlpha = 0; neg.options = []; neg.fullText = pickRandom(NEGOTIATION_DB[enemy.personality].spared); neg.displayedText = ""; neg.charIndex = 0; }
+    function triggerFailure(enemy) { let neg = currentNegotiation; neg.isEnding = true; neg.outcome = 'attack'; neg.optionsAlpha = 0; neg.options = []; neg.fullText = pickRandom(NEGOTIATION_DB[enemy.personality].failure); neg.displayedText = ""; neg.charIndex = 0; }
+    function triggerExecution(enemy) { let neg = currentNegotiation; neg.isEnding = true; neg.outcome = 'execute'; neg.optionsAlpha = 0; neg.options = []; neg.fullText = pickRandom(NEGOTIATION_DB[enemy.personality].final_words); neg.displayedText = ""; neg.charIndex = 0; }
+
+    function finalizeNegotiation() {
+        let neg = currentNegotiation; let enemy = neg.enemy;
+        if (neg.outcome === 'recruit') recruitEnemy(enemy);
+        else if (neg.outcome === 'attack') { spawnVisualCue(enemy, 'vein'); enemy.state = 'charging'; enemy.timer = enemy.chargeTime; } 
+        else if (neg.outcome === 'execute') { enemy.state = 'swayed'; enemy.timer = enemy.swayTime; }
+        gameState = 'playing'; currentNegotiation = null;
+    }
+
+    function spawnVisualCue(entity, type) { visualCues.push({x: entity.x + entity.width/2, y: entity.y - 20, type: type, life: 60, vy: -1}); }
+    function createExplosion(x, y, color, particleColorOverride = null) {
+        particles.push({x: x, y: y - 8, w: 20, h: 16, vx: Math.random() * 4 - 2, vy: -5, color: color, life: 100, gravity: 0.3, type: 'chunk'});
+        particles.push({x: x, y: y + 8, w: 20, h: 16, vx: Math.random() * 4 - 2, vy: -2, color: color, life: 100, gravity: 0.3, type: 'chunk'});
+        let pColor = particleColorOverride || '#ff0000';
+        for (let i = 0; i < 30; i++) { particles.push({x: x, y: y, w: 4, h: 4, vx: Math.random() * 10 - 5, vy: Math.random() * 10 - 5, color: pColor, life: Math.random() * 30 + 40, gravity: 0.2, type: 'blood'}); }
+    }
+
+    // --- UPDATE LOOP ---
+    function update() {
+        if (gameState === 'gameover') { fadeAlpha += 0.005; if (fadeAlpha > 1) fadeAlpha = 1; updateParticles(); return; }
+        if (gameState === 'negotiating' && currentNegotiation) {
+            updateVisualCues(); updateParticles(); 
+            let neg = currentNegotiation;
+            if (neg.charIndex < neg.fullText.length) { neg.charIndex += neg.textSpeed; neg.displayedText = neg.fullText.substring(0, Math.floor(neg.charIndex)); } 
+            else { neg.displayedText = neg.fullText; if (!neg.isEnding) { if (neg.optionsAlpha < 1) neg.optionsAlpha += 0.05; if (neg.optionsOffset > 0) neg.optionsOffset -= 2; if (neg.optionsOffset < 0) neg.optionsOffset = 0; } }
+            return;
+        }
+
+        let activeChar = party[activeCharIndex];
+        
+        // --- DEATH LOGIC WITH FORCED SWITCH ---
+        if (activeChar.hp <= 0) {
+            createExplosion(player.x, player.y, player.color, '#ffffff'); 
+            
+            // IF HERO DIES -> GAME OVER
+            if (activeCharIndex === 0) {
+                gameState = 'gameover';
+                return;
+            } else {
+                // IF ALLY DIES -> FORCE SWITCH
+                spawnVisualCue(player, 'ally_dead'); 
+                party.splice(activeCharIndex, 1); 
+                activeCharIndex = 0; // Default back to Hero
+                
+                // Load Hero Visuals
+                let nextChar = party[activeCharIndex];
+                player.color = nextChar.color;
+                player.visorColor = nextChar.visorColor;
+                
+                player.isTagParrying = true;
+                player.tagParryTimer = 30;
+                swapCooldown = 60; 
+                return; 
+            }
+        }
+        
+        if (swapCooldown > 0) swapCooldown--;
+        // Update Tag Parry
+        if (player.isTagParrying) {
+            player.tagParryTimer--;
+            if (player.tagParryTimer <= 0) player.isTagParrying = false;
+        }
+
+        if (keys['ArrowRight'] || keys['KeyD']) { if (player.velX < player.maxSpeed) player.velX += player.speed; player.facing = 1; }
+        if (keys['ArrowLeft'] || keys['KeyA']) { if (player.velX > -player.maxSpeed) player.velX -= player.speed; player.facing = -1; }
+        if (keys['ArrowUp'] || keys['KeyW']) player.lookingUp = true; else player.lookingUp = false;
+
+        if (player.attackCooldown > 0) player.attackCooldown--;
+        if (player.isAttacking) { player.attackTimer--; if (player.attackTimer <= 0) player.isAttacking = false; }
+        if (player.parryCooldown > 0) player.parryCooldown--;
+        if (player.isParrying) { player.parryTimer--; if (player.parryTimer <= 0) player.isParrying = false; }
+        if (player.invulnTimer > 0) player.invulnTimer--;
+
+        if (keys['Space']) {
+            if (!player.jumpLocked) {
+                if (player.grounded) { player.grounded = false; player.jumpLocked = true; player.velY = -player.jumpStrength; player.jumpCount = 1; } 
+                else if (player.jumpCount < player.maxJumps) { player.jumpLocked = true; player.velY = -player.jumpStrength; player.jumpCount++; }
+            }
+        } else { player.jumpLocked = false; }
+
+        player.velX *= friction; player.velY += gravity; player.x += player.velX; player.y += player.velY; player.grounded = false; 
+        checkPlatformCollisions(player);
+
+        for (let i = enemies.length - 1; i >= 0; i--) {
+            let enemy = enemies[i];
+            enemy.velX *= friction; enemy.velY += gravity; enemy.x += enemy.velX; enemy.y += enemy.velY;
+            checkPlatformCollisions(enemy);
+
+            let dx = player.x - enemy.x; let dy = player.y - enemy.y; let dist = Math.sqrt(dx*dx + dy*dy);
+
+            if (enemy.state === 'passive') { 
+                enemy.facing = (dx > 0) ? 1 : -1; 
+                if (player.isAttacking && player.attackTimer > 0 && dist < 60) {
+                     enemy.velY = -5; enemy.velX = (player.x < enemy.x) ? 6 : -6; 
+                     enemy.state = 'charging';
+                     if (Math.random() < 0.3) { enemy.isHeated = true; enemy.timer = enemy.heatedChargeTime; } 
+                     else { enemy.isHeated = false; enemy.timer = enemy.chargeTime; }
+                     spawnVisualCue(enemy, 'vein'); 
+                }
+            }
+            else if (enemy.state === 'hunting') {
+                let moveSpeed = 1.5; enemy.velX += (dx > 0) ? 0.15 : -0.15;
+                if (enemy.velX > moveSpeed) enemy.velX = moveSpeed; if (enemy.velX < -moveSpeed) enemy.velX = -moveSpeed;
+                enemy.facing = (dx > 0) ? 1 : -1;
+                if (Math.abs(dx) > 60 && Math.abs(enemy.velX) < 0.2 && enemy.velY === 0) enemy.velY = -6;
+                if (dist < enemy.range) {
+                    enemy.state = 'charging';
+                    if (Math.random() < 0.3) { enemy.isHeated = true; enemy.timer = enemy.heatedChargeTime; } 
+                    else { enemy.isHeated = false; enemy.timer = enemy.chargeTime; }
+                }
+            }
+            else if (enemy.state === 'charging') {
+                 enemy.facing = (dx > 0) ? 1 : -1; enemy.timer--;
+                 if (enemy.timer <= 0) {
+                     if (enemy.isHeated) {
+                         let attackWidth = 200; let attackHeight = 50; let atkX = (enemy.facing === 1) ? enemy.x : enemy.x - attackWidth + enemy.width; let atkY = enemy.y;
+                         let collision = (player.x < atkX + attackWidth && player.x + player.width > atkX && player.y < atkY + attackHeight && player.y + player.height > atkY);
+                         
+                         if (collision) {
+                             if (player.isTagParrying) {
+                                 enemy.posture = Math.min(enemy.posture + 50, enemy.maxPosture);
+                                 enemy.velY = -5; enemy.velX = (player.x < enemy.x) ? 10 : -10;
+                                 spawnVisualCue(player, 'tag_parry');
+                                 if (enemy.posture >= enemy.maxPosture) startBegging(enemy); 
+                                 else { enemy.state = 'cooldown'; enemy.timer = 60; }
+                             } 
+                             else if (player.invulnTimer <= 0) {
+                                 activeChar.hp -= enemy.damage; player.invulnTimer = 60; player.velY = -5; player.velX = (player.x < enemy.x) ? -10 : 10;
+                             }
+                         }
+                         if (enemy.state !== 'swayed' && enemy.state !== 'negotiating') {
+                             enemy.state = 'cooldown'; enemy.timer = enemy.cooldownTime;
+                         }
+                     } else {
+                         let hitDist = Math.sqrt((player.x - enemy.x)**2 + (player.y - enemy.y)**2);
+                         if (hitDist < enemy.range + 20) {
+                             if (player.isParrying) { 
+                                 enemy.posture = Math.min(enemy.posture + 34, enemy.maxPosture);
+                                 enemy.velY = -5; enemy.velX = (player.x < enemy.x) ? 10 : -10;
+                                 if (enemy.posture >= enemy.maxPosture) startBegging(enemy); 
+                                 else { enemy.state = 'cooldown'; enemy.timer = 60; }
+                             } else if (player.invulnTimer <= 0 && !player.isTagParrying) { 
+                                 activeChar.hp -= enemy.damage; player.invulnTimer = 60; player.velY = -5; player.velX = (player.x < enemy.x) ? -10 : 10;
+                                 enemy.state = 'cooldown'; enemy.timer = enemy.cooldownTime;
+                             }
+                         } else { enemy.state = 'cooldown'; enemy.timer = enemy.cooldownTime; }
+                     }
+                 }
+            } 
+            else if (enemy.state === 'cooldown') { 
+                enemy.timer--; 
+                if (enemy.timer <= 0) { 
+                    if (dist > enemy.range) enemy.state = 'hunting';
+                    else {
+                        enemy.state = 'charging'; 
+                        if (Math.random() < 0.3) { enemy.isHeated = true; enemy.timer = enemy.heatedChargeTime; } 
+                        else { enemy.isHeated = false; enemy.timer = enemy.chargeTime; }
+                    }
+                }
+            } 
+            else if (enemy.state === 'swayed') {
+                if (player.isAttacking && dist < 60 && player.attackTimer > 0) {
+                    createExplosion(enemy.x, enemy.y, enemy.color); enemies.splice(i, 1); continue; 
+                }
+                enemy.timer--;
+                if (enemy.timer <= 0) {
+                    enemy.state = 'charging'; enemy.posture = 0;
+                    if (Math.random() < 0.3) { enemy.isHeated = true; enemy.timer = enemy.heatedChargeTime; } 
+                    else { enemy.isHeated = false; enemy.timer = enemy.chargeTime; }
+                }
+            }
+        }
+        updateParticles(); updateVisualCues();
+        let targetX = player.x - canvas.width / 2 + player.width / 2; let targetY = player.y - canvas.height / 2 + player.height / 2;
+        if (targetX < 0) targetX = 0; if (targetX > 2200) targetX = 2200; if (targetY > 0) targetY = 0; 
+        camera.x += (targetX - camera.x) * smoothing; camera.y += (targetY - camera.y) * smoothing;
+    }
+
+    function updateParticles() { for(let i=particles.length-1; i>=0; i--){ let p=particles[i]; p.x+=p.vx; p.y+=p.vy; p.vy+=p.gravity; p.life--; if(p.life<=0) particles.splice(i,1); } }
+    function updateVisualCues() { for(let i=visualCues.length-1; i>=0; i--){ let v=visualCues[i]; v.y+=v.vy; v.life--; if(v.life<=0) visualCues.splice(i,1); } }
+    function checkPlatformCollisions(entity) {
+        for (let p of platforms) {
+            if (entity.x < p.x + p.w && entity.x + entity.width > p.x && entity.y < p.y + p.h && entity.y + entity.height > p.y) {
+                let vX = (entity.x + (entity.width/2)) - (p.x + (p.w/2)); let vY = (entity.y + (entity.height/2)) - (p.y + (p.h/2));
+                let hWidths = (entity.width/2) + (p.w/2); let hHeights = (entity.height/2) + (p.h/2);
+                if (Math.abs(vX) < hWidths && Math.abs(vY) < hHeights) {
+                    let oX = hWidths - Math.abs(vX); let oY = hHeights - Math.abs(vY);
+                    if (oX >= oY) { if (vY > 0) { entity.y += oY; entity.velY = 0; } else { entity.y -= oY; if(entity === player) { entity.grounded = true; entity.jumpCount = 0; } entity.velY = 0; } } 
+                    else { if (vX > 0) { entity.x += oX; entity.velX = 0; } else { entity.x -= oX; entity.velX = 0; } }
+                }
+            }
+        }
+    }
+
+    // --- DRAWING ---
+    function drawEntity(ctx, entity, isEnemy = false) {
+        ctx.save(); ctx.translate(Math.floor(entity.x + entity.width / 2), Math.floor(entity.y + entity.height / 2)); ctx.scale(entity.facing, 1); 
+        if (!isEnemy && player.isParrying) ctx.fillStyle = '#0088ff'; 
+        else if (!isEnemy && player.isTagParrying) ctx.fillStyle = '#aa00ff'; 
+        else if (!isEnemy && player.invulnTimer > 0 && Math.floor(Date.now()/50)%2===0) ctx.fillStyle = '#fff'; else ctx.fillStyle = entity.color;
+        ctx.fillRect(-10, -16, 20, 32); 
+        
+        // NORMAL PARRY SHIELD
+        if (!isEnemy && player.isParrying) { ctx.strokeStyle = '#00ffff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(8, 0, 20, -Math.PI/3, Math.PI/3); ctx.stroke(); }
+        // TAG PARRY SHIELD
+        if (!isEnemy && player.isTagParrying) { ctx.strokeStyle = '#ff00ff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(8, 0, 25, -Math.PI/2, Math.PI/2); ctx.stroke(); }
+
+        ctx.fillStyle = entity.visorColor; if (!isEnemy && player.lookingUp) ctx.fillRect(2, -18, 8, 8); else ctx.fillRect(4, -12, 10, 8); 
+        if (isEnemy && entity.state === 'charging' && entity.isHeated) { ctx.fillStyle = '#ff0000'; ctx.font = '24px Arial'; ctx.fillText('💀', -12, -25); }
+        ctx.restore();
+    }
+    function drawSwaySpiral(ctx, enemy) {
+        ctx.save(); let cx = enemy.x + enemy.width / 2; let cy = enemy.y - 30; ctx.translate(cx, cy); ctx.rotate(Date.now()/150);
+        ctx.strokeStyle = '#ffff00'; ctx.lineWidth = 2; ctx.beginPath();
+        for (let i = 0; i < 30; i++) { let angle = 0.4 * i; let radius = 0.5 * i; let x = radius * Math.cos(angle); let y = radius * Math.sin(angle); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+        ctx.stroke(); ctx.restore();
+    }
+    
+    function drawNegotiationUI() {
+        if (!currentNegotiation) return;
+        let neg = currentNegotiation;
+        ctx.save();
+        ctx.fillStyle = 'rgba(0,0,0,0.9)'; ctx.fillRect(50, 400, 700, 190); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(50, 400, 700, 190);
+        
+        if (!neg.isEnding) {
+            if (neg.type === 'beg') { ctx.fillStyle = '#ff3333'; ctx.font = 'bold 16px Courier New'; ctx.fillText(`MERCY?`, 650, 420); }
+            else { ctx.fillStyle = '#ffcc00'; ctx.font = '16px Courier New'; ctx.fillText(`TURN ${neg.turn}/5`, 650, 420); }
+        } else {
+             if (neg.outcome === 'recruit') { ctx.fillStyle = '#00ff00'; ctx.font = 'bold 16px Courier New'; ctx.fillText(`RECRUITED`, 650, 420); }
+             else if (neg.outcome === 'attack') { ctx.fillStyle = '#ff0000'; ctx.font = 'bold 16px Courier New'; ctx.fillText(`FAILURE`, 650, 420); }
+             else if (neg.outcome === 'execute') { ctx.fillStyle = '#ff0055'; ctx.font = 'bold 16px Courier New'; ctx.fillText(`FINISH IT`, 650, 420); }
+        }
+        
+        ctx.fillStyle = '#fff'; ctx.font = '20px Courier New'; ctx.fillText(`[${neg.enemy.name}]`, 70, 430);
+        ctx.fillStyle = '#ccc'; ctx.font = '18px Courier New'; ctx.fillText(`"${neg.displayedText}"`, 70, 460);
+
+        if (!neg.isEnding) {
+            if (neg.optionsAlpha > 0) {
+                ctx.globalAlpha = neg.optionsAlpha; ctx.fillStyle = (neg.type === 'beg') ? '#ffaa00' : '#00ffcc';
+                neg.options.forEach((opt, i) => { if (opt.type !== 'none') { let yPos = 500 + (i * 30) + neg.optionsOffset; ctx.fillText(`${i+1}. ${opt.text}`, 70, yPos); } });
+            }
+        } else {
+            if (neg.displayedText.length >= neg.fullText.length && Math.floor(Date.now() / 500) % 2 === 0) {
+                ctx.fillStyle = '#fff'; ctx.font = 'bold 18px Courier New'; ctx.fillText("[E] CONTINUE", 600, 560);
+            }
+        }
+        ctx.restore();
+    }
+    
+    function drawVisualCues() {
+        ctx.save(); ctx.translate(-Math.floor(camera.x), -Math.floor(camera.y));
+        visualCues.forEach(v => {
+            if (v.type === 'heart') { ctx.fillStyle = '#ff0055'; ctx.font = '24px Arial'; ctx.fillText('♥', v.x, v.y); } 
+            else if (v.type === 'vein') { ctx.strokeStyle = '#ff0000'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(v.x, v.y); ctx.lineTo(v.x+5, v.y-5); ctx.lineTo(v.x+10, v.y); ctx.lineTo(v.x+15, v.y-5); ctx.stroke(); } 
+            else if (v.type === 'swap') { ctx.fillStyle = '#00ffcc'; ctx.font = 'bold 16px Courier New'; ctx.fillText('SWAP!', v.x, v.y); }
+            else if (v.type === 'tag_parry') { ctx.fillStyle = '#ff00ff'; ctx.font = 'bold 16px Courier New'; ctx.fillText('COUNTER!', v.x, v.y); }
+            else if (v.type === 'ally_dead') { ctx.fillStyle = '#ff0000'; ctx.font = 'bold 16px Courier New'; ctx.fillText('ALLY DEAD', v.x, v.y); }
+            else { ctx.fillStyle = '#fff'; ctx.font = '24px Courier New'; ctx.fillText('...', v.x, v.y); }
+        });
+        ctx.restore();
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.save(); ctx.translate(-Math.floor(camera.x), -Math.floor(camera.y));
+        ctx.fillStyle = '#555'; for (let p of platforms) { ctx.fillRect(p.x, p.y, p.w, p.h); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(p.x, p.y, p.w, p.h); }
+        if (gameState !== 'gameover' || party[activeCharIndex].hp > 0) drawEntity(ctx, player);
+        enemies.forEach(enemy => {
+            drawEntity(ctx, enemy, true);
+            if (enemy.posture > 0 || enemy.state === 'swayed') { let bw=40; let cx=enemy.x+enemy.width/2; let cy=enemy.y-15; ctx.fillStyle='rgba(0,0,0,0.5)'; ctx.fillRect(cx-bw/2, cy, bw, 4); ctx.fillStyle='#ffff00'; ctx.fillRect(cx-(enemy.posture/enemy.maxPosture)*bw/2, cy, (enemy.posture/enemy.maxPosture)*bw, 4); }
+            if (enemy.state === 'swayed') drawSwaySpiral(ctx, enemy);
+            if (enemy.state === 'passive' && gameState === 'playing' && Math.sqrt((player.x-enemy.x)**2 + (player.y-enemy.y)**2) < 100) { ctx.fillStyle = '#fff'; ctx.font = '16px Courier New'; ctx.fillText("[E] Talk", enemy.x, enemy.y - 40); }
+            
+            if (enemy.state === 'charging') { 
+                let cx=enemy.x+enemy.width/2; let cy=enemy.y+enemy.height/2; 
+                if (enemy.isHeated) {
+                    let p=enemy.timer/enemy.heatedChargeTime; 
+                    ctx.strokeStyle='rgba(150,0,0,0.8)'; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(cx,cy,20,0,Math.PI*2); ctx.stroke(); 
+                    ctx.strokeStyle='#ff0000'; ctx.lineWidth=4; ctx.beginPath(); ctx.arc(cx,cy,20+(80*p),0,Math.PI*2); ctx.stroke(); 
+                    ctx.fillStyle = 'rgba(255, 0, 0, 0.2)'; let atkX = (enemy.facing === 1) ? enemy.x + 32 : enemy.x - 200; ctx.fillRect(atkX, enemy.y, 200, 32);
+                } else {
+                    let p=enemy.timer/enemy.chargeTime; 
+                    ctx.strokeStyle='rgba(255,50,50,0.5)'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(cx,cy,20,0,Math.PI*2); ctx.stroke(); 
+                    ctx.strokeStyle='#fff'; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(cx,cy,20+(80*p),0,Math.PI*2); ctx.stroke(); 
+                }
+            }
+        });
+        for (let p of particles) { ctx.fillStyle = p.color; ctx.fillRect(p.x, p.y, p.w, p.h); }
+        if (player.isAttacking && gameState === 'playing') { ctx.save(); ctx.translate(player.x+player.width/2, player.y+player.height/2); ctx.scale(player.facing, 1); if(player.attackDirection === 'up'){ctx.rotate(-Math.PI/2); ctx.translate(15,-10);} ctx.beginPath(); ctx.arc(15,0,35,-Math.PI/4,Math.PI/4); ctx.lineWidth=4; ctx.strokeStyle='#fff'; ctx.stroke(); ctx.restore(); }
+        ctx.restore();
+        
+        drawVisualCues(); 
+        if (gameState === 'negotiating') drawNegotiationUI(); 
+        else if (gameState === 'playing') { 
+            ctx.save(); 
+            let activeChar = party[activeCharIndex];
+            ctx.fillStyle="white"; ctx.font="20px Courier New"; ctx.fillText("HP: "+activeChar.hp+"/"+activeChar.maxHp, 20, 30); 
+            ctx.fillStyle="#555"; ctx.fillRect(20, 40, 200, 20); if(activeChar.hp>0){ctx.fillStyle=activeChar.hp>4?"#00ff00":"#ff0000"; ctx.fillRect(20, 40, (activeChar.hp/activeChar.maxHp)*200, 20);} 
+            ctx.strokeStyle="#fff"; ctx.lineWidth=2; ctx.strokeRect(20, 40, 200, 20); 
+            
+            if (swapCooldown > 0) {
+                ctx.fillStyle = "#ff3333"; ctx.font = "14px Courier New"; ctx.textAlign = "right";
+                ctx.fillText(`SWAP COOLDOWN: ${(swapCooldown/60).toFixed(1)}s`, 780, 20);
+            } else {
+                ctx.fillStyle = "#00ffcc"; ctx.font = "14px Courier New"; ctx.textAlign = "right";
+                ctx.fillText(`[R] SWAP READY`, 780, 20);
+            }
+
+            ctx.fillStyle = "white"; ctx.fillText("PARTY:", 780, 40);
+            party.forEach((p, i) => {
+                ctx.fillStyle = (i === activeCharIndex) ? "#00ffcc" : "#888";
+                ctx.fillText(p.name, 780, 60 + (i * 20));
+            });
+            ctx.restore(); 
+        }
+        if (gameState === 'gameover') { ctx.save(); ctx.fillStyle=`rgba(0,0,0,${fadeAlpha})`; ctx.fillRect(0,0,canvas.width,canvas.height); if(fadeAlpha>0.5){ctx.fillStyle='#ff0000'; ctx.font='bold 80px "Times New Roman", serif'; ctx.textAlign='center'; ctx.shadowColor='black'; ctx.shadowBlur=10; ctx.fillText("GAME OVER", canvas.width/2, canvas.height/2);} ctx.restore(); }
+        requestAnimationFrame(loop);
+    }
+    function loop() { update(); draw(); }
+    loop();
+</script>
+</body>
+</html>
